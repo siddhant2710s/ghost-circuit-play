@@ -1,0 +1,122 @@
+<!doctype html>
+<html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ghost Circuit · Maze race</title>
+<style>
+*{box-sizing:border-box}body{margin:0;background:#101310;color:#f0f1df;font-family:Inter,Arial,sans-serif}main{max-width:1040px;margin:auto;padding:clamp(18px,4vw,52px)}header,footer,.toolbar,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #435044;padding-bottom:20px}h1{font-size:clamp(46px,8vw,88px);line-height:.92;letter-spacing:-.08em;margin:0}h1 em{font-weight:400;color:#c5fd69}label,small,.legend,footer{font:12px/1.6 'IBM Plex Mono',Consolas,monospace}.toolbar{margin:22px 0}.toolbar div{display:flex;gap:8px;flex-wrap:wrap}button,select{background:#232a24;color:inherit;border:1px solid #576353;border-radius:6px;padding:10px 13px;font:inherit;cursor:pointer}button:hover,select:hover{border-color:#c5fd69}button:focus-visible,select:focus-visible{outline:3px solid #ffbc78}.primary{background:#c5fd69;color:#15230e;font-weight:bold}canvas{display:block;width:100%;background:#252d25;border:1px solid #617055;border-radius:6px}.legend{justify-content:flex-start;margin:12px 0}.legend span{margin-right:8px}i{font-style:normal;color:#c5fd69}.pink{color:#ff86c5}.gold{color:#ffd888}#status{font-size:18px;line-height:1.45;margin:16px 0 8px}#metrics{color:#b6c3ad}footer{border-top:1px solid #435044;margin-top:18px;padding-top:14px}.pad{display:flex;gap:6px}.pad button{font-size:18px;min-width:43px;touch-action:manipulation}p{line-height:1.5}select:disabled{opacity:.65}
+</style><main><header><h1>Ghost <em>Circuit</em></h1><label>GHOST ALGORITHM<br><select id="algo"><option value="astar">A* · Manhattan</option><option value="bfs">Breadth-first search</option></select></label></header>
+<div class="toolbar"><small id="boardName"></small><div><button id="race" class="primary">Start race</button><button id="replay">Watch search</button><button id="fresh">New maze</button></div></div>
+<canvas id="map" width="992" height="544" aria-label="Maze with the player starting at the upper left and exit at the lower right"></canvas>
+<div class="legend"><span><i>●</i> You</span><span><i class="pink">◆</i> Ghost</span><span><i class="gold">▣</i> Exit</span></div>
+<p id="status" role="status"></p><small id="metrics"></small><footer><span>Move with WASD, arrow keys or the buttons.</span><div class="pad"><button data-dir="up" aria-label="Up">↑</button><button data-dir="left" aria-label="Left">←</button><button data-dir="down" aria-label="Down">↓</button><button data-dir="right" aria-label="Right">→</button></div></footer></main>
+<script>
+'use strict';
+const W=31,H=17,start=W+1,goal=W*(H-2)+W-2;
+const delta={up:-W,down:W,left:-1,right:1};
+const $=id=>document.getElementById(id);
+const ctx=$('map').getContext('2d');
+let grid,solution,player,ghost,trail,phase,expanded,clock,headStart,serial=0;
+function generate(){
+  const cells=new Uint8Array(W*H), stack=[start];
+  cells[start]=1;
+  while(stack.length){
+    const here=stack[stack.length-1], x=here%W,y=Math.floor(here/W);
+    const choices=[[1,0],[-1,0],[0,1],[0,-1]].filter(([dx,dy])=>{
+      const nx=x+2*dx,ny=y+2*dy;
+      return nx>0 && nx<W-1 && ny>0 && ny<H-1 && !cells[ny*W+nx];
+    });
+    if(!choices.length){stack.pop();continue}
+    const [dx,dy]=choices[Math.floor(Math.random()*choices.length)],step=dy*W+dx;
+    cells[here+step]=cells[here+2*step]=1;stack.push(here+2*step);
+  }
+  // Open a few interior walls so the runner can choose between routes.
+  for(let y=1;y<H-1;y++) for(let x=1;x<W-1;x++){
+    const i=y*W+x;
+    if((x%2)!==(y%2) && !cells[i] && Math.random()<.15)cells[i]=1;
+  }
+  return cells;
+}
+function solve(cells,algorithm){
+  const distance=new Array(cells.length).fill(Infinity),parent=[],order=[],open=[start],closed=new Set();
+  distance[start]=0;
+  function score(i){return distance[i]+Math.abs(goal%W-i%W)+Math.abs(Math.floor(goal/W)-Math.floor(i/W))}
+  while(open.length){
+    // With a FIFO queue every edge costs one. A* prioritizes g + h.
+    if(algorithm==='astar')open.sort((a,b)=>score(a)-score(b)||distance[b]-distance[a]);
+    const i=open.shift();
+    if(closed.has(i))continue;
+    closed.add(i);order.push(i);
+    if(i===goal)break;
+    for(const d of Object.values(delta)){
+      const j=i+d;
+      if(cells[j] && distance[i]+1<distance[j]){
+        parent[j]=i;distance[j]=distance[i]+1;open.push(j);
+      }
+    }
+  }
+  const path=[];
+  for(let i=goal;i!==undefined;i=parent[i])path.push(i);
+  return {order,path:path.reverse()};
+}
+function draw(){
+  const s=32;
+  function tile(i,color,inset=0){ctx.fillStyle=color;ctx.fillRect(i%W*s+inset,Math.floor(i/W)*s+inset,s-2*inset,s-2*inset)}
+  grid.forEach((v,i)=>tile(i,v?'#131914':'#354036'));
+  if(phase==='search'||phase==='review'){
+    solution.order.slice(0,expanded).forEach(i=>tile(i,'#425b4f',2));
+    if(phase==='review')solution.path.forEach(i=>tile(i,'#c5fd69',10));
+  }else trail.forEach(i=>tile(i,'#74924a',12));
+  tile(goal,'#ffd888',5);tile(goal,'#342e21',10);
+  const gi=solution.path[ghost],gx=(gi%W+.5)*s,gy=(Math.floor(gi/W)+.5)*s;
+  ctx.fillStyle='#ff86c5';ctx.beginPath();ctx.moveTo(gx,gy-13);ctx.lineTo(gx+13,gy);ctx.lineTo(gx,gy+13);ctx.lineTo(gx-13,gy);ctx.fill();
+  ctx.fillStyle='#c5fd69';ctx.beginPath();ctx.arc((player%W+.5)*s,(Math.floor(player/W)+.5)*s,8,0,Math.PI*2);ctx.fill();
+}
+function reset(){
+  clearInterval(clock);phase='ready';player=start;trail=[start];ghost=0;expanded=0;
+  solution=solve(grid,$('algo').value);
+  $('algo').disabled=false;$('race').textContent='Start race';
+  $('status').textContent='Reach the gold exit before the ghost. You get a three-second head start.';
+  $('metrics').textContent='Each corridor tile costs one move.';draw();
+}
+function finish(won){
+  clearInterval(clock);phase='done';$('algo').disabled=false;
+  $('status').textContent=won?'You beat the ghost.':'The ghost reached the exit first.';
+  $('metrics').textContent='Your moves: '+(trail.length-1)+'  /  Shortest route: '+(solution.path.length-1)+' moves';
+  draw();
+}
+function race(){
+  reset();phase='race';$('algo').disabled=true;$('race').textContent='Restart race';headStart=performance.now()+3000;
+  $('status').textContent='Go! The ghost launches in three seconds.';
+  clock=setInterval(()=>{
+    const elapsed=performance.now()-headStart;
+    if(elapsed<0)return;
+    ghost=Math.min(solution.path.length-1,1+Math.floor(elapsed/350));
+    $('status').textContent='Ghost on the move. Find the exit!';
+    if(ghost===solution.path.length-1)finish(false);else draw();
+  },50);
+}
+function move(dir){
+  if(phase!=='race'||!grid[player+delta[dir]])return;
+  player+=delta[dir];trail.push(player);
+  $('metrics').textContent='Your moves: '+(trail.length-1);
+  if(player===goal)finish(true);else draw();
+}
+function replay(){
+  reset();phase='search';$('status').textContent='Pale green tiles show the order in which the algorithm explores the maze.';
+  clock=setInterval(()=>{
+    expanded=Math.min(expanded+2,solution.order.length);
+    if(expanded===solution.order.length){
+      clearInterval(clock);phase='review';$('status').textContent='The dotted line traces a shortest route. Switch algorithms to compare this maze.';
+    }
+    $('metrics').textContent='Tiles explored: '+expanded+(phase==='review'?'  /  Shortest route: '+(solution.path.length-1)+' moves':'');draw();
+  },30);
+}
+function newMaze(){grid=generate();$('boardName').textContent='MAZE '+String(++serial).padStart(3,'0')+'  /  31 × 17';reset()}
+$('fresh').onclick=newMaze;$('race').onclick=race;$('replay').onclick=replay;
+$('algo').onchange=()=>{if(phase==='review'||phase==='search')replay();else reset()};
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>move(b.dataset.dir));
+const keys={arrowup:'up',w:'up',arrowdown:'down',s:'down',arrowleft:'left',a:'left',arrowright:'right',d:'right'};
+document.addEventListener('keydown',e=>{
+  const dir=keys[e.key.toLowerCase()];
+  if(dir&&phase==='race'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();move(dir)}
+});
+newMaze();
+</script></html>
