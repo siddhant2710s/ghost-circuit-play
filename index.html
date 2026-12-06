@@ -2,7 +2,29 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ghost Circuit · Maze race</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101310;color:#f0f1df;font-family:Inter,Arial,sans-serif}main{max-width:1040px;margin:auto;padding:clamp(18px,4vw,52px)}header,footer,.toolbar,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #435044;padding-bottom:20px}h1{font-size:clamp(46px,8vw,88px);line-height:.92;letter-spacing:-.08em;margin:0}h1 em{font-weight:400;color:#c5fd69}label,small,.legend,footer{font:12px/1.6 'IBM Plex Mono',Consolas,monospace}.toolbar{margin:22px 0}.toolbar div{display:flex;gap:8px;flex-wrap:wrap}button,select{background:#232a24;color:inherit;border:1px solid #576353;border-radius:6px;padding:10px 13px;font:inherit;cursor:pointer}button:hover,select:hover{border-color:#c5fd69}button:focus-visible,select:focus-visible{outline:3px solid #ffbc78}.primary{background:#c5fd69;color:#15230e;font-weight:bold}canvas{display:block;width:100%;background:#252d25;border:1px solid #617055;border-radius:6px}.legend{justify-content:flex-start;margin:12px 0}.legend span{margin-right:8px}i{font-style:normal;color:#c5fd69}.pink{color:#ff86c5}.gold{color:#ffd888}#status{font-size:18px;line-height:1.45;margin:16px 0 8px}#metrics{color:#b6c3ad}footer{border-top:1px solid #435044;margin-top:18px;padding-top:14px}.pad{display:flex;gap:6px}.pad button{font-size:18px;min-width:43px;touch-action:manipulation}p{line-height:1.5}select:disabled{opacity:.65}
-#multiplayer{border-top:1px solid #435044;margin-top:26px;padding-top:10px}#multiplayer h2{letter-spacing:-.04em}#entry,#roomBar{display:flex;gap:10px;align-items:end;flex-wrap:wrap}#entry label{display:grid;gap:3px}#roomCode{width:105px;background:#172019;color:inherit;border:1px solid #576353;border-radius:6px;padding:11px;text-transform:uppercase}#roomNote{color:#b6c3ad}#roster{display:grid;gap:4px;font:14px/1.6 monospace}#scrub{width:100%;accent-color:#c5fd69}[hidden]{display:none!important}</style><main><header><h1>Ghost <em>Circuit</em></h1><label>GHOST ALGORITHM<br><select id="algo"><option value="astar">A* · Manhattan</option><option value="bfs">Breadth-first search</option></select></label></header>
+#multiplayer{border-top:1px solid #435044;margin-top:26px;padding-top:10px}#multiplayer h2{letter-spacing:-.04em}#entry,#roomBar{display:flex;gap:10px;align-items:end;flex-wrap:wrap}#entry label{display:grid;gap:3px}#roomCode{width:105px;background:#172019;color:inherit;border:1px solid #576353;border-radius:6px;padding:11px;text-transform:uppercase}#roomNote{color:#b6c3ad}#roster{display:grid;gap:4px;font:14px/1.6 monospace}#scrub{width:100%;accent-color:#c5fd69}[hidden]{display:none!important}
+@media (max-width: 700px), (pointer: coarse) {
+  footer { flex-direction: column; align-items: center; }
+  .pad {
+    --key: clamp(54px, 16vw, 68px);
+    display: grid;
+    grid-template-columns: repeat(3, var(--key));
+    grid-template-rows: repeat(2, var(--key));
+    grid-template-areas: ". up ." "left down right";
+    gap: 8px;
+  }
+  .pad [data-dir="up"] { grid-area: up; }
+  .pad [data-dir="left"] { grid-area: left; }
+  .pad [data-dir="down"] { grid-area: down; }
+  .pad [data-dir="right"] { grid-area: right; }
+  .pad button {
+    display: grid; place-items: center; padding: 0;
+    font-size: 29px; line-height: 1; border-radius: 12px;
+    user-select: none; -webkit-user-select: none;
+  }
+  .pad button:active { background: #c5fd69; color: #15230e; }
+}
+</style><main><header><h1>Ghost <em>Circuit</em></h1><label>GHOST ALGORITHM<br><select id="algo"><option value="astar">A* · Manhattan</option><option value="bfs">Breadth-first search</option></select></label></header>
 <div class="toolbar"><small id="boardName"></small><div><button id="race" class="primary">Start race</button><button id="replay">Watch search</button><button id="fresh">New maze</button></div></div>
 <canvas id="map" width="992" height="544" aria-label="Maze with the player starting at the upper left and exit at the lower right"></canvas>
 <div class="legend"><span><i>●</i> You</span><span><i class="pink">◆</i> Ghost</span><span><i class="gold">▣</i> Exit</span></div>
