@@ -2,11 +2,17 @@
 <html lang="en"><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>Ghost Circuit · Maze race</title>
 <style>
 *{box-sizing:border-box}body{margin:0;background:#101310;color:#f0f1df;font-family:Inter,Arial,sans-serif}main{max-width:1040px;margin:auto;padding:clamp(18px,4vw,52px)}header,footer,.toolbar,.legend{display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap}header{border-bottom:1px solid #435044;padding-bottom:20px}h1{font-size:clamp(46px,8vw,88px);line-height:.92;letter-spacing:-.08em;margin:0}h1 em{font-weight:400;color:#c5fd69}label,small,.legend,footer{font:12px/1.6 'IBM Plex Mono',Consolas,monospace}.toolbar{margin:22px 0}.toolbar div{display:flex;gap:8px;flex-wrap:wrap}button,select{background:#232a24;color:inherit;border:1px solid #576353;border-radius:6px;padding:10px 13px;font:inherit;cursor:pointer}button:hover,select:hover{border-color:#c5fd69}button:focus-visible,select:focus-visible{outline:3px solid #ffbc78}.primary{background:#c5fd69;color:#15230e;font-weight:bold}canvas{display:block;width:100%;background:#252d25;border:1px solid #617055;border-radius:6px}.legend{justify-content:flex-start;margin:12px 0}.legend span{margin-right:8px}i{font-style:normal;color:#c5fd69}.pink{color:#ff86c5}.gold{color:#ffd888}#status{font-size:18px;line-height:1.45;margin:16px 0 8px}#metrics{color:#b6c3ad}footer{border-top:1px solid #435044;margin-top:18px;padding-top:14px}.pad{display:flex;gap:6px}.pad button{font-size:18px;min-width:43px;touch-action:manipulation}p{line-height:1.5}select:disabled{opacity:.65}
-</style><main><header><h1>Ghost <em>Circuit</em></h1><label>GHOST ALGORITHM<br><select id="algo"><option value="astar">A* · Manhattan</option><option value="bfs">Breadth-first search</option></select></label></header>
+#multiplayer{border-top:1px solid #435044;margin-top:26px;padding-top:10px}#multiplayer h2{letter-spacing:-.04em}#entry,#roomBar{display:flex;gap:10px;align-items:end;flex-wrap:wrap}#entry label{display:grid;gap:3px}#roomCode{width:105px;background:#172019;color:inherit;border:1px solid #576353;border-radius:6px;padding:11px;text-transform:uppercase}#roomNote{color:#b6c3ad}#roster{display:grid;gap:4px;font:14px/1.6 monospace}#scrub{width:100%;accent-color:#c5fd69}[hidden]{display:none!important}</style><main><header><h1>Ghost <em>Circuit</em></h1><label>GHOST ALGORITHM<br><select id="algo"><option value="astar">A* · Manhattan</option><option value="bfs">Breadth-first search</option></select></label></header>
 <div class="toolbar"><small id="boardName"></small><div><button id="race" class="primary">Start race</button><button id="replay">Watch search</button><button id="fresh">New maze</button></div></div>
 <canvas id="map" width="992" height="544" aria-label="Maze with the player starting at the upper left and exit at the lower right"></canvas>
 <div class="legend"><span><i>●</i> You</span><span><i class="pink">◆</i> Ghost</span><span><i class="gold">▣</i> Exit</span></div>
-<p id="status" role="status"></p><small id="metrics"></small><footer><span>Move with WASD, arrow keys or the buttons.</span><div class="pad"><button data-dir="up" aria-label="Up">↑</button><button data-dir="left" aria-label="Left">←</button><button data-dir="down" aria-label="Down">↓</button><button data-dir="right" aria-label="Right">→</button></div></footer></main>
+<p id="status" role="status"></p><small id="metrics"></small><footer><span>Move with WASD, arrow keys or the buttons.</span><div class="pad"><button data-dir="up" aria-label="Up">↑</button><button data-dir="left" aria-label="Left">←</button><button data-dir="down" aria-label="Down">↓</button><button data-dir="right" aria-label="Right">→</button></div></footer><section id="multiplayer">
+<h2>Race friends</h2>
+<div id="entry"><label>Room size <select id="capacity"><option value="2">2-player duel</option><option value="4">4-player race</option></select></label>
+<button id="hostRoom">Create room</button> <label>Room code <input id="roomCode" maxlength="6" placeholder="ABC123" autocomplete="off" autocapitalize="characters" spellcheck="false"></label> <button id="joinRoom">Join room</button></div>
+<div id="roomBar" hidden><strong id="codeLabel"></strong> <button id="invite">Copy invite</button> <label id="ghostOption"><input id="ghostCheck" type="checkbox"> Pace ghost</label> <button id="launch" class="primary">Start together</button> <button id="leave">Leave room</button></div>
+<p id="roomNote" role="status">Create a room or join a friend with their six-character code.</p>
+<div id="roster"></div><input id="scrub" type="range" min="0" value="0" hidden aria-label="Replay race trails"></section></main>
 <script>
 'use strict';
 const W=31,H=17,start=W+1,goal=W*(H-2)+W-2;
@@ -119,4 +125,205 @@ document.addEventListener('keydown',e=>{
   if(dir&&phase==='race'&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();move(dir)}
 });
 newMaze();
+
+const marks=['●','◆','▲','■'], colors=['#c5fd69','#ff86c5','#88c9ff','#ffd888'];
+let session=null, loader;
+const codePattern=/^[A-Z0-9]{6}$/;
+function loadNetwork(){
+  if(window.Peer)return Promise.resolve();
+  if(!loader)loader=new Promise((resolve,reject)=>{
+    const script=document.createElement('script');
+    script.src='https://cdn.jsdelivr.net/npm/peerjs@1.5.5/dist/peerjs.min.js';
+    script.onload=resolve;
+    script.onerror=()=>{loader=null;script.remove();reject(Error('Could not load multiplayer. Check your connection and retry.'))};
+    document.head.append(script);
+  });
+  return loader;
+}
+function roomExit(note){
+  const s=session;
+  session=null;
+  if(s){clearTimeout(s.timeout);clearInterval(s.timer);s.peer?.destroy()}
+  $('entry').hidden=false;$('roomBar').hidden=true;$('scrub').hidden=true;
+  $('roster').replaceChildren();
+  for(const id of ['algo','race','replay','fresh'])$(id).disabled=false;
+  document.querySelector('.legend').hidden=false;
+  reset();$('roomNote').textContent=note;
+}
+function racer(id){return {id,pos:start,moves:0,time:null,left:false}}
+function broadcast(s,msg){
+  for(const [id,c] of s.clients)if(c.open)c.send(msg);
+}
+function stateMessage(s){
+  return {kind:'state',stage:s.stage,round:s.round,capacity:s.capacity,players:s.players,pace:s.pace};
+}
+function publish(s){
+  broadcast(s,stateMessage(s));roomUI(s);
+}
+function roomUI(s){
+  const ready=s.stage==='lobby'||s.stage==='results';
+  $('launch').hidden=!s.host||!ready;$('launch').disabled=s.players.filter(p=>!p.left).length<2;
+  $('launch').textContent=s.stage==='results'?'Rematch':'Start together';
+  $('ghostOption').hidden=!s.host||!ready;
+  $('invite').hidden=!ready;
+  $('roster').replaceChildren();
+  for(const p of s.players){
+    const line=document.createElement('div');line.style.color=colors[p.id];
+    const rank=s.finish.indexOf(p.id);
+    line.textContent=marks[p.id]+' Player '+(p.id+1)+(p.id===s.me?' (you)':'')+' · '+(p.time!==null?'#'+(rank+1)+' in '+(p.time/1000).toFixed(2)+' s':p.left?'left room':s.stage==='lobby'?'ready':'racing')+' · '+p.moves+' moves';
+    $('roster').append(line);
+  }
+  const active=s.players.filter(p=>!p.left);
+  const finishers=s.players.filter(p=>p.time!==null);
+  $('roomNote').textContent=s.stage==='lobby'?active.length+' / '+s.capacity+' players. '+(s.host?'Keep this tab open to host.':'Waiting for host to start.'):
+    s.stage==='results'?(finishers.length?'Fastest: Player '+(s.finish[0]+1)+'. Fewest moves: '+Math.min(...finishers.map(p=>p.moves))+'. ':'')+'Drag the replay slider to compare trails against the dotted shortest route.':
+    s.stage==='countdown'?'Get ready. All racers start together.':'Reach the gold exit. Players can cross paths.';
+  $('scrub').hidden=s.stage!=='results';
+  $('status').textContent=s.stage==='lobby'?'Multiplayer lobby':s.stage==='results'?'Race results':s.stage==='countdown'?'Starting in 3 seconds…':'Race in progress';
+  $('metrics').textContent='Room '+s.code+' · '+(s.capacity===2?'Duel':'Four-player room');
+  if(s.stage!=='lobby')renderRoom(s);
+}
+function renderRoom(s){
+  if(!s.grid)return;
+  const unit=32;
+  function xy(i){return [(i%W+.5)*unit,(Math.floor(i/W)+.5)*unit]}
+  s.grid.forEach((v,i)=>{ctx.fillStyle=v?'#131914':'#354036';ctx.fillRect(i%W*unit,Math.floor(i/W)*unit,unit,unit)});
+  const marker=(i,size,color)=>{const [x,y]=xy(i);ctx.fillStyle=color;ctx.fillRect(x-size/2,y-size/2,size,size)};
+  marker(goal,24,'#ffd888');marker(goal,15,'#342e21');
+  const review=s.stage==='results', elapsed=review?Number($('scrub').value):Math.max(0,performance.now()-s.began);
+  const positions=[start,start,start,start];
+  if(review){
+    for(const cell of s.path)marker(cell,6,'#b0b8a9');
+    for(const e of s.events){
+      if(e.t>elapsed)break;
+      positions[e.id]=e.pos;
+      const [x,y]=xy(e.pos);
+      ctx.fillStyle=colors[e.id];ctx.fillRect(x-8+(e.id%2)*10,y-8+Math.floor(e.id/2)*10,5,5);
+    }
+  }
+  if(s.pace&&s.stage!=='countdown')marker(s.path[Math.min(s.path.length-1,Math.floor(elapsed/350))],12,'#eee');
+  ctx.textAlign='center';ctx.textBaseline='middle';ctx.font='bold 15px sans-serif';
+  for(const p of s.players){
+    if(p.left&&p.time===null)continue;
+    const [x,y]=xy(review?positions[p.id]:p.pos);
+    ctx.fillStyle=colors[p.id];ctx.fillText(marks[p.id],x+(p.id%2?7:-7),y+(p.id<2?-6:7));
+  }
+}
+function finalize(s){
+  if(s.stage!=='race'||s.players.some(p=>!p.left&&p.time===null))return;
+  s.stage='results';
+  $('scrub').max=s.events.at(-1)?.t||0;$('scrub').value=$('scrub').max;
+}
+function acceptMove(s,id,dir){
+  if(s.stage!=='race'||!Object.hasOwn(delta,dir))return;
+  const p=s.players.find(x=>x.id===id);
+  if(!p||p.left||p.time!==null||!s.grid[p.pos+delta[dir]])return;
+  const t=Math.floor(performance.now()-s.began);
+  if(t-(s.last[id]??-100)<55)return;
+  s.last[id]=t;p.pos+=delta[dir];p.moves++;
+  const event={id,pos:p.pos,t};s.events.push(event);
+  if(p.pos===goal){p.time=t;s.finish.push(id)}
+  broadcast(s,{kind:'step',event,round:s.round,finished:p.time!==null});
+  finalize(s);publish(s);
+}
+function startRound(s){
+  if(!s.host||!['lobby','results'].includes(s.stage)||s.players.filter(p=>!p.left).length<2)return;
+  s.players=s.players.filter(p=>!p.left).map(p=>racer(p.id));
+  s.grid=Array.from(generate());s.path=solve(s.grid,'astar').path;s.events=[];s.finish=[];s.last={};
+  s.pace=$('ghostCheck').checked;s.round++;s.stage='countdown';
+  broadcast(s,{kind:'board',grid:s.grid});
+  publish(s);
+  s.timeout=setTimeout(()=>{
+    if(session!==s)return;
+    s.stage='race';s.began=performance.now();finalize(s);publish(s);
+  },3000);
+}
+function guestData(s,m){
+  if(m?.kind==='notice'){roomExit(m.text);return}
+  if(m?.kind==='seat'){s.me=m.id;clearTimeout(s.timeout);return}
+  if(m?.kind==='board'){if(!Array.isArray(m.grid)||m.grid.length!==W*H)return;
+    s.grid=m.grid;s.path=solve(s.grid,'astar').path;s.events=[];s.finish=[];return}
+  if(m?.kind==='step'&&m.round===s.round){s.events.push(m.event);if(m.finished)s.finish.push(m.event.id);return}
+  if(m?.kind!=='state'||!Array.isArray(m.players))return;
+  if(m.stage==='race'&&s.stage!=='race')s.began=performance.now();
+  if(m.stage==='results'&&s.stage!=='results'){
+    $('scrub').max=s.events.at(-1)?.t||0;$('scrub').value=$('scrub').max;
+  }
+  Object.assign(s,{stage:m.stage,players:m.players,capacity:m.capacity,pace:m.pace,round:m.round});roomUI(s);
+}
+function receiveGuest(s,c){
+  let seat;
+  c.on('open',()=>{
+    if(session!==s)return c.close();
+    const ready=['lobby','results'].includes(s.stage);
+    seat=Array.from({length:s.capacity},(_,i)=>i).find(i=>!s.players.some(p=>p.id===i));
+    if(!ready||seat===undefined||s.stage==='results'){
+      c.send({kind:'notice',text:ready&&s.stage==='lobby'?'Room is full.':'Race already started. Create a fresh room to add players.'});
+      setTimeout(()=>c.close(),400);return;
+    }
+    s.clients.set(seat,c);s.players.push(racer(seat));c.send({kind:'seat',id:seat});publish(s);
+  });
+  c.on('data',m=>{if(session===s&&s.clients.get(seat)===c&&m?.kind==='move'&&m.round===s.round)acceptMove(s,seat,m.dir)});
+  function drop(){
+    if(session!==s||s.clients.get(seat)!==c)return;
+    s.clients.delete(seat);
+    if(s.stage==='lobby')s.players=s.players.filter(p=>p.id!==seat);
+    else s.players.find(p=>p.id===seat).left=true;
+    if(s.stage==='countdown'&&s.clients.size===0){clearTimeout(s.timeout);s.players=[racer(0)];s.stage='lobby'}
+    finalize(s);publish(s);
+  }
+  c.on('close',drop);c.on('error',drop);
+}
+async function enterRoom(host){
+  if(session)return;
+  const code=host?Array.from(crypto.getRandomValues(new Uint8Array(6)),n=>'ABCDEFGHJKLMNPQRSTUVWXYZ23456789'[n%32]).join(''):$('roomCode').value.trim().toUpperCase();
+  if(!codePattern.test(code)){$('roomNote').textContent='Enter a six-character room code.';return}
+  clearInterval(clock);phase='online';
+  const s=session={host,code,clients:new Map(),stage:'connecting',players:host?[racer(0)]:[],me:host?0:null,capacity:Number($('capacity').value),finish:[],round:0};
+  for(const id of ['algo','race','replay','fresh'])$(id).disabled=true;
+  document.querySelector('.legend').hidden=true;
+  $('entry').hidden=true;$('roomBar').hidden=false;$('launch').hidden=true;$('invite').hidden=true;$('ghostOption').hidden=true;
+  $('codeLabel').textContent='Room '+code;$('roomNote').textContent='Connecting to the room service…';
+  s.timeout=setTimeout(()=>{if(session===s)roomExit('Connection timed out. Check the code or try a different network.')},20000);
+  try{
+    await loadNetwork();if(session!==s)return;
+    const peer=s.peer=host?new Peer('ghost-circuit-v1-'+code):new Peer();
+    peer.on('error',err=>{if(session===s)roomExit('Room connection failed ('+err.type+'). Check the code and try again.')});
+    peer.on('connection',c=>{if(host&&session===s)receiveGuest(s,c);else c.close()});
+    peer.on('open',()=>{
+      if(session!==s)return;
+      if(host){clearTimeout(s.timeout);s.stage='lobby';roomUI(s)}
+      else{
+        const c=s.link=peer.connect('ghost-circuit-v1-'+code,{reliable:true});
+        c.on('data',m=>{if(session===s)guestData(s,m)});
+        c.on('close',()=>{if(session===s)roomExit('The host closed the room.')});
+        c.on('error',()=>{if(session===s)roomExit('Lost connection to the host.')});
+      }
+      s.timer=setInterval(()=>{if(s.stage==='race'&&s.pace)renderRoom(s)},180);
+    });
+  }catch(err){if(session===s)roomExit(err.message)}
+}
+function onlineMove(dir){
+  const s=session;if(s?.stage!=='race')return;
+  if(s.host)acceptMove(s,0,dir);else if(s.link?.open)s.link.send({kind:'move',round:s.round,dir});
+}
+document.addEventListener('keydown',e=>{
+  const dir=keys[e.key.toLowerCase()];
+  if(session?.stage==='race'&&dir&&!e.ctrlKey&&!e.metaKey&&!e.altKey){e.preventDefault();onlineMove(dir)}
+});
+document.querySelectorAll('[data-dir]').forEach(b=>b.onclick=()=>session?onlineMove(b.dataset.dir):move(b.dataset.dir));
+$('hostRoom').onclick=()=>enterRoom(true);$('joinRoom').onclick=()=>enterRoom(false);
+$('leave').onclick=()=>roomExit('You left the room. Solo play is ready.');
+$('launch').onclick=()=>{if(session)startRound(session)};
+$('scrub').oninput=()=>{if(session)renderRoom(session)};
+$('invite').onclick=async()=>{
+  if(!session)return;
+  const url=new URL(location.href);url.searchParams.set('room',session.code);
+  try{await navigator.clipboard.writeText(url.href);$('roomNote').textContent='Invite copied. Send it to your friends.'}
+  catch{$('roomNote').textContent=url.href}
+};
+const inviteCode=new URLSearchParams(location.search).get('room');
+if(inviteCode&&codePattern.test(inviteCode.toUpperCase())){
+  $('roomCode').value=inviteCode.toUpperCase();$('roomNote').textContent='Your invite is ready. Select Join room.';$('joinRoom').scrollIntoView({block:'nearest'});
+}
 </script></html>
