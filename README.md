@@ -2,7 +2,7 @@
 
 **[Play Ghost Circuit](https://ghostcircuit.pages.dev/)**
 
-Race a ghost that knows a shortest route through the maze, or challenge up to three friends on the same board. Play in your browser with WASD, arrow keys, or the on-screen arrows.
+Race a ghost that knows a shortest route through the maze, or challenge up to three friends on the same board. On a keyboard, move with WASD or the arrow keys. On a phone, use the large arrow pad below the maze. The ↑ button sits above the ← ↓ → row, like WASD on a keyboard. Tap once per tile in solo or multiplayer.
 
 | Mode | How to play |
 | --- | --- |
